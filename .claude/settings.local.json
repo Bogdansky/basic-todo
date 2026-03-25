@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(powershell -NoProfile -Command \"Get-Content .claude/settings.json | ConvertFrom-Json | ConvertTo-Json -Depth 10\")"
+    ]
+  }
+}
