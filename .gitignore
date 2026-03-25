@@ -1,0 +1,37 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+
+# Publish and packaging artifacts
+publish/
+artifacts/
+TestResults/
+
+# Logs
+*.log
+Backend/logs/
+Frontend/logs/
+Backend/data/*
+!Backend/data/.gitkeep
+Frontend/wwwroot/lib/
+
+# User-specific IDE files
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Rider / ReSharper
+_ReSharper*/
+*.DotSettings.user
+
+# NuGet cache metadata generated inside projects
+*.nuget.props
+*.nuget.targets
+
+# OS files
+.DS_Store
+Thumbs.db

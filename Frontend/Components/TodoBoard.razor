@@ -1,0 +1,225 @@
+@inject IJSRuntime JS
+
+<PageTitle>TODO dashboard</PageTitle>
+
+<section class="todo-dashboard">
+    <div class="todo-dashboard__glow todo-dashboard__glow--one"></div>
+    <div class="todo-dashboard__glow todo-dashboard__glow--two"></div>
+
+    <div class="todo-dashboard__shell">
+        <header class="hero">
+            <div class="hero__copy">
+                <p class="hero__eyebrow">Single-page work board</p>
+                <h1>TODO dashboard</h1>
+                <p class="hero__text">
+                    Move cards from Todo to In Progress to Done, keep edits inside Todo, and save or discard drafts cleanly.
+                </p>
+            </div>
+
+            <div class="hero__actions">
+                <button class="action-button action-button--primary" type="button" @onclick="CreateDraftAsync" disabled="@(_isLoading || _isBusy)">
+                    <span aria-hidden="true">+</span>
+                    Add TODO
+                </button>
+                <div class="hero__counter">@_cards.Count item@(_cards.Count == 1 ? "" : "s")</div>
+            </div>
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            <div class="notice notice--error" role="alert">@_errorMessage</div>
+        }
+
+        @if (_isLoading)
+        {
+            <div class="loading-state" aria-live="polite">
+                <div class="loading-state__pulse"></div>
+                <p>Loading TODO board...</p>
+            </div>
+        }
+        else
+        {
+            <div class="board-grid">
+                @foreach (var state in ColumnStates)
+                {
+                    var cards = GetStateCards(state);
+
+                    <section class="board-column">
+                        <header class="board-column__header board-column__header--@StateKey(state)">
+                            <div>
+                                <p class="board-column__label">@StateLabel(state)</p>
+                                <h2>@StateName(state)</h2>
+                            </div>
+                            <div class="board-column__count">@GetCardCount(state)</div>
+                        </header>
+
+                        <div class="board-column__body @(IsDropTarget(state) ? "board-column__body--drop" : string.Empty)"
+                             @ondragover:preventDefault="true"
+                             @ondrop="() => DropCardAsync(state)">
+                            @if (cards.Count == 0)
+                            {
+                                <div class="empty-state">
+                                    <p>No cards yet.</p>
+                                    <span>Use Add TODO to start the queue.</span>
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var card in cards)
+                                {
+                                    if (card.IsDraft)
+                                    {
+                                        <article class="todo-card todo-card--draft @(card.IsBusy ? "todo-card--busy" : string.Empty)"
+                                                 @key="card.UiKey"
+                                                 @ref="_draftCardRef"
+                                                 tabindex="-1">
+                                            @CardEditor(card)
+                                        </article>
+                                    }
+                                    else if (card.State == TodoState.Todo)
+                                    {
+                                        <article class="todo-card @(card.IsBusy ? "todo-card--busy" : string.Empty)"
+                                                 @key="card.UiKey">
+                                            @CardEditor(card)
+                                        </article>
+                                    }
+                                    else
+                                    {
+                                        <article class="todo-card @(card.IsBusy ? "todo-card--busy" : string.Empty)"
+                                                 @key="card.UiKey">
+                                            @CardReadonly(card)
+                                        </article>
+                                    }
+                                }
+                            }
+                        </div>
+                    </section>
+                }
+            </div>
+        }
+    </div>
+
+    @if (_showRevertDialog)
+    {
+        <div class="dialog-backdrop" role="presentation">
+            <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="revert-dialog-title">
+                <h2 id="revert-dialog-title">Do you want to revert current changes?</h2>
+                <p>Leaving this draft will delete the unsaved card.</p>
+                <div class="dialog__actions">
+                    <button class="action-button action-button--danger" type="button" @onclick="DiscardDraftAsync">Yes</button>
+                    <button class="action-button action-button--ghost" type="button" @onclick="KeepWorkingAsync">Keep working</button>
+                </div>
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private RenderFragment CardEditor(TodoCardViewModel card) => @<>
+        <div class="todo-card__top">
+            <div class="todo-card__meta">
+                <span class="todo-card__badge">@StateName(card.State)</span>
+                <span class="todo-card__date">@FormatDate(card)</span>
+            </div>
+
+            <div class="todo-card__toolbar">
+                <button class="todo-card__drag"
+                        type="button"
+                        draggable="@card.CanDrag"
+                        disabled="@(!card.CanDrag)"
+                        @ondragstart="() => StartDrag(card)"
+                        @ondragend="ClearDragState"
+                        aria-label="Move card">
+                    Drag
+                </button>
+                <button class="todo-card__delete"
+                        type="button"
+                        disabled="@(!card.CanDelete)"
+                        @onclick="() => DeleteCardAsync(card)"
+                        aria-label="Delete card">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="todo-card__body">
+            <label class="field">
+                <span class="field__label">Title</span>
+                <input class="field__input"
+                       maxlength="50"
+                       disabled="@(!card.CanEdit)"
+                       @bind-value="card.Title"
+                       @bind-value:event="oninput"
+                       placeholder="Enter a title"
+                       aria-label="Title" />
+                <span class="field__counter @(card.Title.Length >= 50 ? "field__counter--danger" : string.Empty)">@card.Title.Length/50</span>
+            </label>
+
+            <label class="field">
+                <span class="field__label">Description</span>
+                <textarea class="field__input field__input--textarea"
+                          maxlength="200"
+                          disabled="@(!card.CanEdit)"
+                          @bind-value="card.Description"
+                          @bind-value:event="oninput"
+                          placeholder="Add a short note"
+                          aria-label="Description"></textarea>
+                <span class="field__counter @(card.Description.Length >= 200 ? "field__counter--danger" : string.Empty)">@card.Description.Length/200</span>
+            </label>
+
+            <div class="todo-card__actions">
+                <button class="action-button action-button--success"
+                        type="button"
+                        disabled="@(!card.CanSave)"
+                        @onclick="() => SaveCardAsync(card)">
+                    <span aria-hidden="true">&#10003;</span>
+                    Save
+                </button>
+                <span class="todo-card__hint">Editable while the card stays in TODO.</span>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(card.Error))
+        {
+            <div class="todo-card__error" role="alert">@card.Error</div>
+        }
+    </>;
+
+    private RenderFragment CardReadonly(TodoCardViewModel card) => @<>
+        <div class="todo-card__top">
+            <div class="todo-card__meta">
+                <span class="todo-card__badge">@StateName(card.State)</span>
+                <span class="todo-card__date">@FormatDate(card)</span>
+            </div>
+
+            <div class="todo-card__toolbar">
+                <button class="todo-card__drag"
+                        type="button"
+                        draggable="@card.CanDrag"
+                        disabled="@(!card.CanDrag)"
+                        @ondragstart="() => StartDrag(card)"
+                        @ondragend="ClearDragState"
+                        aria-label="Move card">
+                    Drag
+                </button>
+                <button class="todo-card__delete"
+                        type="button"
+                        disabled="@(!card.CanDelete)"
+                        @onclick="() => DeleteCardAsync(card)"
+                        aria-label="Delete card">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="todo-card__body">
+            <h3 class="todo-card__title">@card.Title</h3>
+            <p class="todo-card__description">@card.Description</p>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(card.Error))
+        {
+            <div class="todo-card__error" role="alert">@card.Error</div>
+        }
+    </>;
+}
